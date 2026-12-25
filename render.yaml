@@ -1,0 +1,64 @@
+services:
+  - type: web
+    name: contractiq-api
+    runtime: node
+    plan: free
+    region: oregon
+    rootDir: backend
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm run start:prod
+    healthCheckPath: /health/ready
+    envVars:
+      - key: NODE_VERSION
+        value: '24.24.0'
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: SWAGGER_ENABLED
+        value: 'false'
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DATABASE
+        value: contractiq
+      - key: JWT_SECRET
+        generateValue: true
+      - key: VECTOR_SEARCH_ENABLED
+        value: 'true'
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: EMBEDDING_MODEL
+        value: gemini-embedding-001
+      - key: EMBEDDING_DIMENSIONS
+        value: '768'
+      - key: PINECONE_API_KEY
+        sync: false
+      - key: PINECONE_INDEX
+        value: contractiq-gemini-001-768
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
+  - type: web
+    name: contractiq-web
+    runtime: node
+    plan: free
+    region: oregon
+    rootDir: frontend
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm exec -- next start --hostname 0.0.0.0
+    healthCheckPath: /login
+    envVars:
+      - key: NODE_VERSION
+        value: '24.24.0'
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_TELEMETRY_DISABLED
+        value: '1'
+      - key: CONTRACTIQ_API_URL
+        fromService:
+          type: web
+          name: contractiq-api
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: CONTRACTIQ_SECURE_COOKIE
+        value: 'true'
