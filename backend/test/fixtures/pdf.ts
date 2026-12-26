@@ -7,7 +7,8 @@ export function makePdf(...pages: string[]): Buffer {
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
   ];
   for (const [index, text] of pages.entries()) {
-    const stream = `BT /F1 12 Tf 72 720 Td (${text}) Tj ET`;
+    const lines = text.split('\n').map((line) => `(${line}) Tj`);
+    const stream = `BT /F1 12 Tf 72 720 Td ${lines.join(' 0 -16 Td ')} ET`;
     objects.push(
       '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] ' +
         `/Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + index * 2} 0 R >>`,

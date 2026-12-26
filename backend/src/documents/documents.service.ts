@@ -4,6 +4,8 @@ import {
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
+  UnprocessableEntityException,
+  UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { IndexingService } from '../indexing/indexing.service';
@@ -11,6 +13,7 @@ import {
   VECTOR_REPOSITORY,
   type VectorRepository,
 } from '../indexing/vector.repository';
+import { containsPromptInjection } from '../rag/prompt-injection';
 import type {
   Document,
   DocumentChunk,
@@ -49,6 +52,11 @@ export class DocumentsService {
     data: Buffer,
     ownerId: string,
   ): Promise<Document> {
+    if (!/\.pdf$/i.test(fileName)) {
+      throw new UnsupportedMediaTypeException(
+        'The uploaded file must have a .pdf extension',
+      );
+    }
     const pages = await this.pdfParser.parse(data);
     const title = fileName.replace(/\.pdf$/i, '').trim();
     return this.ingest(
@@ -133,6 +141,11 @@ export class DocumentsService {
     content: string,
     sections: DocumentSection[],
   ): Promise<Document> {
+    if (containsPromptInjection(title) || containsPromptInjection(content)) {
+      throw new UnprocessableEntityException(
+        'Document rejected because it contains suspected prompt injection',
+      );
+    }
     const document = {
       id: randomUUID(),
       title,

@@ -7,7 +7,6 @@ import {
   HttpCode,
   Param,
   ParseUUIDPipe,
-  PayloadTooLargeException,
   Post,
   UploadedFile,
   UseInterceptors,
@@ -24,8 +23,7 @@ import type { Document, DocumentChunk, DocumentSummary } from './document';
 import type { IndexingStatus } from './document-storage.types';
 import { DocumentsService } from './documents.service';
 import { CreateDocumentDto } from './dto/create-document.dto';
-
-const MAX_PDF_BYTES = 10 * 1024 * 1024;
+import { MAX_PDF_BYTES } from './pdf-parser';
 
 @Controller('documents')
 @ApiTags('Documents')
@@ -63,9 +61,6 @@ export class DocumentsController {
   ): Promise<Document> {
     if (!file) {
       throw new BadRequestException('A PDF file is required in the file field');
-    }
-    if (file.size > MAX_PDF_BYTES) {
-      throw new PayloadTooLargeException('PDF uploads are limited to 10 MiB');
     }
     return this.documents.uploadPdf(file.originalname, file.buffer, ownerId);
   }

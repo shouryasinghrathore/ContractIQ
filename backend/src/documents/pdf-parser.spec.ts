@@ -1,4 +1,5 @@
 import {
+  ServiceUnavailableException,
   UnprocessableEntityException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
@@ -22,6 +23,26 @@ describe('PdfParser', () => {
     await expect(parser.parse(Buffer.from('plain text'))).rejects.toThrow(
       UnsupportedMediaTypeException,
     );
+  });
+
+  it('extracts pages across multiple batches in order', async () => {
+    const pages = Array.from(
+      { length: 17 },
+      (_, index) => `Clause ${index + 1}`,
+    );
+    await expect(parser.parse(makePdf(...pages))).resolves.toEqual(
+      pages.map((text, index) => ({ pageNumber: index + 1, text })),
+    );
+  });
+
+  it('bounds concurrent extraction and releases slots when workers finish', async () => {
+    const file = makePdf('Payment terms');
+    const active = Promise.all([parser.parse(file), parser.parse(file)]);
+    await expect(parser.parse(file)).rejects.toThrow(
+      ServiceUnavailableException,
+    );
+    await active;
+    await expect(parser.parse(file)).resolves.toHaveLength(1);
   });
 
   it.each([

@@ -128,8 +128,17 @@ async function run() {
   const documentIds = new Map<DocumentKey, string>();
   const sourceKeys = new Map<string, SourceKey>();
   const createdAt = '2026-01-01T00:00:00.000Z';
+  const comparisonCount = config.cases.length * strategyNames.length;
+  console.log(
+    `Starting ${config.mode} evaluation with ${comparisonCount} comparisons.`,
+  );
+  if (live)
+    console.log('Groq request starts are spaced at least 31 seconds apart.');
   let chunkOrdinal = 0;
   for (const [index, contract] of contracts.entries()) {
+    console.log(
+      `Embedding synthetic contract ${index + 1}/${contracts.length}.`,
+    );
     const id = syntheticId('1', index + 1);
     documentIds.set(contract.key, id);
     const clauses: readonly (readonly [SourceKey, string])[] = contract.clauses;
@@ -221,6 +230,9 @@ async function run() {
     const documentId = item.document && documentIds.get(item.document);
     const gold = [...new Set(item.facts.map(({ source }) => source))];
     for (const strategy of strategyNames) {
+      console.log(
+        `Evaluating comparison ${rows.length + 1}/${comparisonCount} for ${item.id} (${strategy}).`,
+      );
       const input = {
         question: item.question,
         documentId,

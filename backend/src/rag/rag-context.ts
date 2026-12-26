@@ -1,6 +1,7 @@
 import { getEncoding } from 'js-tiktoken';
 import type { VectorMatch } from '../indexing/vector.repository';
 import type { RagPrompt } from './llm.provider';
+import { containsPromptInjection } from './prompt-injection';
 
 const instructions = [
   'Answer the question using only facts stated in the supplied evidence. Do not use outside knowledge.',
@@ -26,7 +27,7 @@ export function buildRagContext(
   for (const match of matches) {
     // Remove PDF line wraps from the prompt. Keep the original text for citations.
     const text = match.text.replace(/\s+/gu, ' ').trim();
-    if (!text) continue;
+    if (!text || containsPromptInjection(text)) continue;
 
     const sourceId = `S${evidence.length + 1}`;
     const entry = { sourceId, text };

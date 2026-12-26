@@ -24,7 +24,7 @@
     "smoke:indexing": "npm run build && node --env-file-if-exists=.env scripts/smoke-indexing.cjs",
     "smoke:retrieval": "npm run smoke:indexing -- --retrieval",
     "smoke:rag": "npm run smoke:indexing -- --rag",
-    "eval:rag": "npm run build --silent && node --env-file-if-exists=.env dist/evaluation/run.js"
+    "eval:rag": "node scripts/check-node.cjs && npm run build --silent && node --env-file-if-exists=.env dist/evaluation/run.js"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

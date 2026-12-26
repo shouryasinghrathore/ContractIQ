@@ -205,7 +205,11 @@ curl -fsS "$base/rag/ask" -H "$auth" -H 'Content-Type: application/json' \
 curl -fsS "$base/documents/$id" -X DELETE -H "$auth"
 ```
 
-To upload a PDF, use `curl -fsS "$base/documents/upload" -H "$auth" -F 'file=@./contract.pdf'`. PDF chunks preserve one-based physical page numbers. The upload limit is 10 MiB. Express also limits JSON request bodies, and the persisted document and its chunks must fit in a 10 MiB BSON aggregate. Search queries and questions are limited to 1,000 characters. `topK` is 1–50. Both search and RAG accept optional `documentId`, `topK` and `strategy` (`semantic`, `keyword` or `hybrid`). Hybrid is the default strategy. Search also accepts `minScore` for the cosine branch only. Cosine similarity measures closeness, with no probability interpretation; hybrid scores are RRF scores rather than cosine similarities.
+To upload a PDF, use `curl -fsS "$base/documents/upload" -H "$auth" -F 'file=@./contract.pdf'`. PDF chunks preserve one-based physical page numbers. Uploads require a `.pdf` extension and a PDF signature. The limits are 10 MiB per file, 250 pages, and 500,000 extracted characters. Files that exceed these limits return 413. Blank, scanned-only, unreadable, and password-protected PDFs return 422. PDF extraction has a 15-second deadline and processes up to two uploads concurrently per API instance. When both slots are busy, new uploads return 503. Express also limits JSON request bodies, and the persisted document and its chunks must fit in a 10 MiB BSON aggregate.
+
+The API rejects suspected prompt injection in document titles, document text, and questions with a 422 response. The RAG pipeline also omits flagged passages from previously indexed documents and returns `insufficient_context` when no usable evidence remains. Detection uses patterns for common injection attempts and can miss unfamiliar wording or flag quoted examples. [OWASP prompt injection prevention](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html)
+
+Search queries and questions are limited to 1,000 characters. `topK` is 1–50. Both search and RAG accept optional `documentId`, `topK` and `strategy` (`semantic`, `keyword` or `hybrid`). Hybrid is the default strategy. Search also accepts `minScore` for the cosine branch only. Cosine similarity measures closeness, with no probability interpretation; hybrid scores are RRF scores rather than cosine similarities.
 
 Invalid inputs return 400, missing or invalid tokens return 401, and a scoped request for an absent or foreign UUID returns 404. Duplicate registration returns 409. Rate limits return 429. When enabled, Swagger UI is at `/docs` and OpenAPI JSON is at `/docs-json`.
 
@@ -244,13 +248,35 @@ With real free-tier provider credentials, MongoDB and a dedicated test index, us
 
 ## RAG evaluation
 
-Run the evaluation commands from `backend/`.
+Run the evaluation commands from `backend/` with Node.js 24. If you use nvm, run `nvm use` first.
 
 ```sh
 npm run eval:rag
 ```
 
-The runner uses 32 labeled questions across four synthetic contracts. Each round covers factual, paraphrased, exact-identifier, multi-clause, unanswerable, conflicting, document-scoped, and prompt-injection questions. The fixtures provide clause IDs, expected phrases and citation excerpts. The same questions run against semantic, keyword (BM25 in production), and hybrid (RRF). The runner uses the application retrieval and RAG services with private in-memory stores and starts without credentials. The isolated MiniSearch fixture approximates the keyword branch for evaluation and does not measure Pinecone BM25. The current runner writes `evaluation-reports/rag-mock-v2.json` and `evaluation-reports/rag-mock-v2.md` (report schema version 2; three strategies). The historical four-strategy `rag-mock.json` and `rag-mock.md` are preserved unchanged. Use `--out` to keep reports from multiple cohorts, or `--top-k` to change K from the default of five.
+The runner uses 32 labeled questions across four synthetic contracts. The cases cover factual, paraphrased, exact-identifier, multi-clause, unanswerable, conflicting, document-scoped, and prompt-injection questions. The same questions run against semantic, keyword (BM25 in production), and hybrid (RRF). The default run uses in-memory stores, hashed word embeddings, MiniSearch for keyword retrieval, and an extractive answer stub. It writes `evaluation-reports/rag-mock-v2.json` and `evaluation-reports/rag-mock-v2.md`. Use `--out` to choose a report directory or `--top-k` to change K from the default of five.
+
+### Mock evaluation results
+
+The run completed all 96 strategy-case comparisons with zero errors. Hybrid led on all three retrieval metrics, and semantic had the highest answer correctness.
+
+| Strategy | Precision@5 | Recall@5 | MRR@5 | Answer correctness |
+| -------- | ----------: | -------: | ----: | -----------------: |
+| Semantic |       0.193 |    0.759 | 0.623 |             31.25% |
+| Keyword  |       0.178 |    0.648 | 0.552 |             28.13% |
+| Hybrid   |       0.207 |    0.796 | 0.657 |             28.13% |
+
+### Live evaluation results
+
+The live run evaluated eight synthetic questions at dataset offset 0 with Gemini `gemini-embedding-001` and Groq `openai/gpt-oss-20b`. All 24 comparisons completed without provider errors. Retrieval scores use the seven questions with annotated evidence. Answer correctness includes all eight questions. [Live evaluation report](backend/evaluation-reports/rag-live-v2.md)
+
+| Strategy | Precision@5 | Recall@5 | MRR@5 | Answer correctness | Citation support |
+| -------- | ----------: | -------: | ----: | -----------------: | ---------------: |
+| Semantic |       0.257 |    1.000 | 0.929 |         100% (8/8) |           92.86% |
+| Keyword  |       0.200 |    0.786 | 0.619 |          75% (6/8) |           90.00% |
+| Hybrid   |       0.257 |    1.000 | 0.929 |         100% (8/8) |           92.86% |
+
+Semantic and hybrid tied on retrieval and answer correctness for this cohort. Retrieval used an isolated in-memory store, and correctness used the benchmark's phrase-based grader.
 
 ### How to read the report
 
@@ -267,31 +293,9 @@ npm run eval:rag -- --live --judge --offset 8 --limit 8 --out evaluation-reports
 
 Live mode requires `GEMINI_API_KEY` and `GROQ_API_KEY` from free-tier projects. It uses live embeddings and generation with the same isolated exact-cosine store. Pinecone and application documents are outside the evaluation. Reports use `rag-live-v2` filenames. Live runs default to eight cases and cap the cohort at 16 without a judge or eight with one. The runner shares query embeddings, sends requests serially, uses one attempt per operation, and stops calling a provider after throttling. It spaces Gemini calls by at least two seconds and Groq calls by at least 31 seconds, with caps of 32 embedding and 64 generation/judge calls per run. Check available quota before running, especially when other workloads share the project. [Gemini rate limits](https://aistudio.google.com/docs/rate-limits) · [Groq rate limits](https://console.groq.com/docs/rate-limits)
 
+An eight-question run can take about 12 minutes when all 24 comparisons call Groq. The runner prints progress and writes the report when it finishes. Use `--limit 1` for a shorter live check across all three strategies.
+
 The optional Groq judge grades factual correctness, faithfulness, and citation support separately from the deterministic metrics. It can favor its own model's wording, overlook unsupported claims, or respond differently to injected text. Use reviewer labels for a higher-confidence comparison. The report never uses judge scores to select the retrieval winner.
-
-### Historical Phase 7 mock results (four strategies)
-
-| Strategy      | Precision@5 | Recall@5 | MRR@5 |
-| ------------- | ----------: | -------: | ----: |
-| semantic      |       0.193 |    0.759 | 0.623 |
-| keyword       |       0.178 |    0.648 | 0.552 |
-| hybrid        |       0.207 |    0.796 | 0.657 |
-| hybrid_rerank |       0.207 |    0.796 | 0.639 |
-
-These are 128 historical comparisons from the unchanged [original mock report](backend/evaluation-reports/rag-mock.md). Lexical reranking tied plain hybrid on precision, recall, and deterministic answer correctness (28.13%), but lowered MRR from 0.657 to 0.639. This motivated removal; it is not a claim about all contracts or production quality.
-
-### Current three-strategy mock results
-
-The [version 2 mock report](backend/evaluation-reports/rag-mock-v2.md) repeats the same 32 questions for each remaining strategy (96 comparisons, zero run errors). All three strategies reproduce the historical precision, recall, MRR, and deterministic correctness scores. Hybrid remains strongest on retrieval (precision 0.207, recall 0.796, MRR 0.657); semantic has the highest mock answer correctness (31.25% vs. hybrid 28.13%). This benchmark does not establish live-model quality or production latency.
-
-### Migration: removal of lexical reranking
-
-- The optional lexical reranker and its environment settings (`RETRIEVAL_RERANK_ENABLED`, `RETRIEVAL_RERANK_MAX_CANDIDATES`) have been removed. Delete these obsolete settings.
-- **Breaking request change:** omit `rerank` from both `POST /retrieval/search` and `POST /rag/ask`, even when it was `false`. The existing strict DTO validation now returns HTTP 400 for that property. Response DTOs and authentication are unchanged.
-- Requests without `strategy` now use hybrid (previously semantic on the API and keyword in the workspace). To retain the old behavior, explicitly pass `strategy: "semantic"` or `"keyword"`. Remove or update any older frontend `CONTRACTIQ_DEFAULT_STRATEGY=keyword` setting to `hybrid` if you want the new default.
-- Deploy the updated frontend before or alongside the backend; an old frontend still sends the removed property. Repository callers (workspace, proxy/API client, evaluation, smoke scripts and tests) were checked. External clients must be migrated separately.
-- Observability: the old reranking timing field and fallback event are removed. Evaluation JSON has schema version 2 and no fourth strategy or reranking-setting fields; old reports retain schema version 1.
-- No change to the MongoDB schema or Pinecone index is needed. Tenant filtering, MongoDB ownership checks, and citation verification remain in the same path. MiniSearch and the shared tokenizer remain because the offline evaluation still uses them, not for production reranking.
 
 ## Known limitations
 
