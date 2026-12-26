@@ -30,6 +30,33 @@ describe('readFallbackOptions', () => {
     ).toBeUndefined();
   });
 
+  it('enables OpenRouter using only its key and a free default model', () => {
+    expect(
+      readFallbackOptions({ OPENROUTER_API_KEY: 'fake-router-key' }),
+    ).toEqual({
+      url: 'https://openrouter.ai/api/v1/chat/completions',
+      apiKey: 'fake-router-key',
+      model: 'openai/gpt-oss-20b:free',
+      timeoutMs: 10_000,
+    });
+    expect(
+      readFallbackOptions({
+        OPENROUTER_API_KEY: 'fake-router-key',
+        OPENROUTER_MODEL: 'custom-model',
+        LLM_FALLBACK_TIMEOUT_MS: '12000',
+      }),
+    ).toMatchObject({ model: 'custom-model', timeoutMs: 12_000 });
+  });
+
+  it('rejects ambiguous OpenRouter and generic settings', () => {
+    expect(() =>
+      readFallbackOptions({ ...env, OPENROUTER_API_KEY: 'fake-router-key' }),
+    ).toThrow('Configure either OpenRouter or the generic LLM fallback');
+    expect(() =>
+      readFallbackOptions({ OPENROUTER_MODEL: 'custom-model' }),
+    ).toThrow('OPENROUTER_API_KEY is required');
+  });
+
   it('requires endpoint, model and secret together', () => {
     expect(() =>
       readFallbackOptions({ LLM_FALLBACK_URL: env.LLM_FALLBACK_URL }),
@@ -79,7 +106,9 @@ describe('OpenAiCompatibleLlmProvider', () => {
     expect(request.url).toBe(options.url);
     expect(request.headers.get('Authorization')).toBe('Bearer fake-key');
     expect(request.redirect).toBe('error');
-    expect(await request.json()).toMatchObject({
+    const body: unknown = await request.json();
+    expect(body).not.toHaveProperty('provider');
+    expect(body).toMatchObject({
       model: options.model,
       stream: false,
       messages: [
@@ -105,6 +134,26 @@ describe('OpenAiCompatibleLlmProvider', () => {
         },
       },
     });
+  });
+
+  it('requires structured output and excludes Groq from OpenRouter routing', async () => {
+    const transport = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(completion(JSON.stringify(output)));
+    const router = new OpenAiCompatibleLlmProvider(
+      readFallbackOptions({ OPENROUTER_API_KEY: 'fake-router-key' })!,
+    );
+    await expect(router.generate(prompt)).resolves.toMatchObject({ output });
+    const [input, init] = transport.mock.calls[0];
+    const request = new Request(input, init);
+    expect(request.url).toBe('https://openrouter.ai/api/v1/chat/completions');
+    expect(request.headers.get('Authorization')).toBe('Bearer fake-router-key');
+    expect(await request.json()).toMatchObject({
+      model: 'openai/gpt-oss-20b:free',
+      provider: { require_parameters: true, ignore: ['groq'] },
+      response_format: { type: 'json_schema', json_schema: { strict: true } },
+    });
+    expect(transport).toHaveBeenCalledTimes(1);
   });
 
   it.each([

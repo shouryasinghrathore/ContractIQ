@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { FallbackOptions } from './fallback-config';
+import { OPENROUTER_CHAT_URL, type FallbackOptions } from './fallback-config';
 import {
   LlmProviderError,
   type GenerationResult,
@@ -48,6 +48,11 @@ export class OpenAiCompatibleLlmProvider implements LlmProvider {
           temperature: 0,
           max_tokens: 1_024,
           stream: false,
+          // A Groq outage should not be routed back to Groq via OpenRouter.
+          // Require the upstream endpoint to support strict structured output.
+          ...(this.options.url === OPENROUTER_CHAT_URL
+            ? { provider: { require_parameters: true, ignore: ['groq'] } }
+            : {}),
           messages: [
             { role: 'system', content: prompt.system },
             { role: 'user', content: prompt.user },

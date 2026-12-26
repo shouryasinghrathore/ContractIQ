@@ -7,13 +7,41 @@ export interface FallbackOptions {
   readonly timeoutMs: number;
 }
 
-/** Configuring all three values is explicit opt-in to another data processor. */
+export const OPENROUTER_CHAT_URL =
+  'https://openrouter.ai/api/v1/chat/completions';
+export const OPENROUTER_DEFAULT_MODEL = 'openai/gpt-oss-20b:free';
+
+/** A configured secondary API key is explicit opt-in to another data processor. */
 export function readFallbackOptions(
   env: NodeJS.ProcessEnv,
 ): FallbackOptions | undefined {
   const url = env.LLM_FALLBACK_URL?.trim();
   const apiKey = env.LLM_FALLBACK_API_KEY?.trim();
   const model = env.LLM_FALLBACK_MODEL?.trim();
+  const openRouterKey = env.OPENROUTER_API_KEY?.trim();
+  const openRouterModel = env.OPENROUTER_MODEL?.trim();
+  if (openRouterKey || openRouterModel) {
+    if (!openRouterKey) {
+      throw new Error('OPENROUTER_API_KEY is required to enable OpenRouter');
+    }
+    if (url || apiKey || model) {
+      throw new Error(
+        'Configure either OpenRouter or the generic LLM fallback, not both',
+      );
+    }
+    return {
+      url: OPENROUTER_CHAT_URL,
+      apiKey: openRouterKey,
+      model: openRouterModel || OPENROUTER_DEFAULT_MODEL,
+      timeoutMs: integerSetting(
+        'LLM_FALLBACK_TIMEOUT_MS',
+        10_000,
+        1,
+        60_000,
+        env,
+      ),
+    };
+  }
   if (!url && !apiKey && !model) return undefined;
   if (!url || !apiKey || !model) {
     throw new Error(

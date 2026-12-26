@@ -121,10 +121,27 @@ ContractIQ uses `@google/genai` 3.x and `@pinecone-database/pinecone` 10.x on No
 
 ### Optional LLM fallback
 
-Groq remains the default. Set all three backend-only environment variables to
-enable a second, independent model provider. Leave them blank to keep the existing
-Groq-only behavior. Use a provider and model that support OpenAI-compatible chat
-completions with strict JSON schema mode.
+Groq remains the default. To enable OpenRouter as the secondary provider, create
+a dedicated API key at [OpenRouter](https://openrouter.ai/keys) and set it in
+the private backend environment:
+
+```env
+OPENROUTER_API_KEY=
+OPENROUTER_MODEL=openai/gpt-oss-20b:free
+LLM_FALLBACK_TIMEOUT_MS=10000
+```
+
+The API key is the only required OpenRouter setting; the model defaults to
+`openai/gpt-oss-20b:free`. Leave both OpenRouter settings unset to disable this
+option. Free endpoint availability and quotas can change. OpenRouter requests
+require parameter support and exclude Groq from routing so that an outage at
+the primary provider is not routed back to Groq.
+[Structured outputs](https://openrouter.ai/docs/guides/features/structured-outputs) ·
+[Provider routing](https://openrouter.ai/docs/guides/routing/provider-selection).
+
+Alternatively, set all three generic backend-only variables below to enable
+a different OpenAI-compatible model that supports strict JSON schema mode.
+Do not configure both options.
 
 | Variable | Purpose |
 | --- | --- |
