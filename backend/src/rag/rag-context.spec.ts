@@ -61,4 +61,24 @@ describe('RAG context', () => {
     expect(payload).toMatchObject({ evidence: [{ sourceId: 'S1', text }] });
     expect(sources.get('S1')?.text).toBe(text);
   });
+
+  it('removes PDF line wraps from prompt evidence and retains the original for citation verification', () => {
+    const text =
+      'The provider must notify the customer within 48 hours after confirming\na security incident involving\t customer data.';
+    const { prompt, sources } = buildRagContext(
+      'How soon?',
+      [{ ...first, text }],
+      1000,
+    );
+    const payload: unknown = JSON.parse(prompt.user);
+    expect(payload).toMatchObject({
+      evidence: [
+        {
+          sourceId: 'S1',
+          text: 'The provider must notify the customer within 48 hours after confirming a security incident involving customer data.',
+        },
+      ],
+    });
+    expect(sources.get('S1')?.text).toBe(text);
+  });
 });
