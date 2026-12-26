@@ -527,19 +527,46 @@ button:disabled {
   color: #d6d0e4;
   border-top: 1px solid #302c3b;
 }
-.advanced-options label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.strategy-options {
+  min-inline-size: 0;
+  width: 100%;
+  max-width: 350px;
+}
+.strategy-options legend {
+  margin-bottom: 7px;
   font-size: 12px;
 }
-.advanced-options select {
-  border: 1px solid #4c405f;
-  border-radius: 6px;
-  padding: 5px;
-  font: inherit;
-  color: inherit;
+.strategy-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid #393344;
+  border-radius: 8px;
+  background: #131218;
+}
+.strategy-choices label {
+  min-width: 0;
+  cursor: pointer;
+}
+.strategy-choices span {
+  display: grid;
+  min-height: 40px;
+  place-items: center;
+  padding: 4px;
+  border-radius: 5px;
+  font-size: 11px;
+}
+.strategy-choices label:hover span {
   background: #241d32;
+}
+.strategy-choices input:checked + span {
+  background: #3c3055;
+  color: #f0e9ff;
+}
+.strategy-choices input:focus-visible + span {
+  outline: 2px solid #baaaff;
+  outline-offset: -2px;
 }
 .thread {
   width: 100%;
@@ -560,7 +587,11 @@ button:disabled {
   background: #201b2c;
   overflow-wrap: anywhere;
 }
-.user-message span {
+.user-message > span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: #bfb0f8;
   font-size: 10px;
 }

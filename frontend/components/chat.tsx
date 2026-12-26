@@ -153,7 +153,7 @@ export function Chat({
                 className="exchange"
               >
                 <div className="user-message">
-                  <span>{exchange.scope}</span>
+                  <span title={exchange.scope}>{exchange.scope}</span>
                   <p>{exchange.question}</p>
                 </div>
                 <div className="answer-message">
@@ -256,21 +256,24 @@ export function Chat({
           />
           {advanced && (
             <div className="advanced-options" id="search-options">
-              <label>
-                Search method{' '}
-                <select
-                  value={strategy}
-                  onChange={(event) =>
-                    onStrategy(event.target.value as Strategy)
-                  }
-                >
+              <fieldset className="strategy-options">
+                <legend>Search method</legend>
+                <div className="strategy-choices">
                   {strategies.map((option) => (
-                    <option value={option} key={option}>
-                      {strategyLabels[option]}
-                    </option>
+                    <label key={option}>
+                      <input
+                        className="sr-only"
+                        type="radio"
+                        name="search-method"
+                        value={option}
+                        checked={strategy === option}
+                        onChange={() => onStrategy(option)}
+                      />
+                      <span>{strategyLabels[option]}</span>
+                    </label>
                   ))}
-                </select>
-              </label>
+                </div>
+              </fieldset>
             </div>
           )}
           <div className="composer-actions">
