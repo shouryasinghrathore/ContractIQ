@@ -541,11 +541,6 @@ button:disabled {
   color: inherit;
   background: #241d32;
 }
-.advanced-options input {
-  accent-color: #baabff;
-  width: 15px;
-  height: 15px;
-}
 .thread {
   width: 100%;
   max-width: 795px;

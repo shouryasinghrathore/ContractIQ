@@ -51,9 +51,7 @@ export function Chat({
   exchanges,
   busy,
   strategy,
-  rerank,
   onStrategy,
-  onRerank,
   onAsk,
   onCitation,
   onOpenLibrary,
@@ -63,9 +61,7 @@ export function Chat({
   exchanges: Exchange[];
   busy: boolean;
   strategy: Strategy;
-  rerank: boolean;
   onStrategy: (value: Strategy) => void;
-  onRerank: (value: boolean) => void;
   onAsk: (question: string) => void;
   onCitation: (exchange: Exchange, index: number) => void;
   onOpenLibrary: () => void;
@@ -274,14 +270,6 @@ export function Chat({
                     </option>
                   ))}
                 </select>
-              </label>
-              <label className="rerank-option">
-                <input
-                  type="checkbox"
-                  checked={rerank}
-                  onChange={(event) => onRerank(event.target.checked)}
-                />{' '}
-                Rerank results
               </label>
             </div>
           )}

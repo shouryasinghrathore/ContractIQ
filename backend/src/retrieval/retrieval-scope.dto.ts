@@ -1,14 +1,10 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { IsIn, IsInt, IsUUID, Max, Min, ValidateIf } from 'class-validator';
 import {
-  IsBoolean,
-  IsIn,
-  IsInt,
-  IsUUID,
-  Max,
-  Min,
-  ValidateIf,
-} from 'class-validator';
-import { RETRIEVAL_STRATEGIES, type RetrievalStrategy } from './ranking-config';
+  DEFAULT_RETRIEVAL_STRATEGY,
+  RETRIEVAL_STRATEGIES,
+  type RetrievalStrategy,
+} from './ranking-config';
 import { MAX_TOP_K } from './retrieval-config';
 
 export class RetrievalScopeDto {
@@ -24,13 +20,11 @@ export class RetrievalScopeDto {
   @IsUUID('4')
   documentId?: string;
 
-  @ApiPropertyOptional({ enum: RETRIEVAL_STRATEGIES, default: 'semantic' })
+  @ApiPropertyOptional({
+    enum: RETRIEVAL_STRATEGIES,
+    default: DEFAULT_RETRIEVAL_STRATEGY,
+  })
   @ValidateIf((_, value: unknown) => value !== undefined)
   @IsIn(RETRIEVAL_STRATEGIES)
   strategy?: RetrievalStrategy;
-
-  @ApiPropertyOptional({ type: Boolean })
-  @ValidateIf((_, value: unknown) => value !== undefined)
-  @IsBoolean()
-  rerank?: boolean;
 }

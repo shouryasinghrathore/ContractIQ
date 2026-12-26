@@ -4,7 +4,6 @@ import { DocumentStorageModule } from '../documents/document-storage.module';
 import { IndexingModule } from '../indexing/indexing.module';
 import { KeywordSearchService } from './keyword-search.service';
 import { RANKING_OPTIONS, readRankingOptions } from './ranking-config';
-import { LexicalReranker, RERANKER_PROVIDER } from './reranker.provider';
 import { RETRIEVAL_OPTIONS, readRetrievalOptions } from './retrieval-config';
 import { RetrievalController } from './retrieval.controller';
 import { RetrievalService } from './retrieval.service';
@@ -17,7 +16,6 @@ import { SemanticSearchService } from './semantic-search.service';
     RetrievalService,
     SemanticSearchService,
     KeywordSearchService,
-    { provide: RERANKER_PROVIDER, useClass: LexicalReranker },
     {
       provide: RANKING_OPTIONS,
       useFactory: () => readRankingOptions(process.env),

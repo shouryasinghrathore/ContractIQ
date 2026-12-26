@@ -17,13 +17,13 @@ flowchart LR
     API --> Search["Retrieval · semantic, keyword, hybrid"]
     Search --> Pinecone
     Search --> Gemini
-    Search --> Evidence["Mongo-authorized chunks · fusion and optional rerank"]
+    Search --> Evidence["Mongo-authorized chunks · reciprocal rank fusion"]
     Mongo --> Evidence
     Evidence --> RAG["Token-budgeted context and citation validation"]
     RAG --> Groq["Groq · structured answer"]
 ```
 
-The stack is Node.js 24, TypeScript, NestJS, Next.js, MongoDB, Pinecone Starter, Gemini, Groq, LangChain.js, Zod, Jest and Swagger. Pinecone ranks text with BM25 and supports semantic retrieval over dense vectors from Gemini. MongoDB is authoritative for ownership and content. The API resolves Pinecone matches to the owner's active MongoDB chunks. Hybrid search runs both Pinecone rankings concurrently and combines them with reciprocal rank fusion, summing `1 / (k + rank)` for each result. The optional lexical reranker scores a bounded list. RAG verifies that citations quote evidence included in the prompt. [Pinecone full-text search](https://docs.pinecone.io/guides/search/full-text-search)
+The stack is Node.js 24, TypeScript, NestJS, Next.js, MongoDB, Pinecone Starter, Gemini, Groq, LangChain.js, Zod, Jest and Swagger. Pinecone ranks text with BM25 and supports semantic retrieval over dense vectors from Gemini. MongoDB is authoritative for ownership and content. The API resolves Pinecone matches to the owner's active MongoDB chunks. Hybrid search runs both Pinecone rankings concurrently and combines them with reciprocal rank fusion, summing `1 / (k + rank)` for each result. RAG verifies that citations quote evidence included in the prompt. [Pinecone full-text search](https://docs.pinecone.io/guides/search/full-text-search)
 
 ## Installation
 
@@ -76,7 +76,7 @@ npm run dev
 
 Open `http://127.0.0.1:3002` and create an account or sign in with your existing ContractIQ credentials. If the backend uses a different port, update `CONTRACTIQ_API_URL` in `frontend/.env.local`. The Next.js server forwards allowed requests to NestJS and stores the JWT in an HttpOnly cookie. Keep provider keys in `backend/.env`. Set `CONTRACTIQ_SECURE_COOKIE=true` when serving the frontend over public HTTPS.
 
-The workspace defaults to Pinecone keyword search. Change the method and reranking under **Advanced** in the composer, or set `CONTRACTIQ_DEFAULT_STRATEGY=hybrid` or `semantic`. Desktop shows the library, chat and sources together. Mobile switches between them with the workspace tabs. Chat history is kept in the open workspace session.
+The workspace and both retrieval APIs default to hybrid search (Pinecone BM25 plus semantic search with reciprocal rank fusion). Change the method under **Advanced** in the composer, or explicitly set `CONTRACTIQ_DEFAULT_STRATEGY` to `keyword` or `semantic` to override the workspace default. Desktop shows the library, chat and sources together. Mobile switches between them with the workspace tabs. Chat history is kept in the open workspace session.
 
 Run `npm run build` from `frontend/` to build it, then `npm start` to serve the production build on port 3002.
 
@@ -104,10 +104,8 @@ Run `npm run build` from `frontend/` to build it, then `npm start` to serve the 
 | `PINECONE_INDEX`                  | Required for search     | Pinecone document index with full-text and dense cosine fields                                        |
 | `RETRIEVAL_TOP_K`                 | 5                       | Default number of returned chunks, from 1 to 50                                                       |
 | `RETRIEVAL_MIN_SCORE`             | Unset                   | Optional default cosine threshold, from -1 to 1                                                       |
-| `RETRIEVAL_CANDIDATE_COUNT`       | 20                      | Candidates per branch for hybrid search and for single-strategy searches with reranking, from 1 to 50 |
+| `RETRIEVAL_CANDIDATE_COUNT`       | 20                      | Candidates per branch for hybrid search, from 1 to 50 |
 | `RETRIEVAL_RRF_CONSTANT`          | 60                      | Rank constant, from 1 to 1000                                                                         |
-| `RETRIEVAL_RERANK_ENABLED`        | false                   | Default for the local reranker                                                                        |
-| `RETRIEVAL_RERANK_MAX_CANDIDATES` | 10                      | Maximum prefix scored by the reranker, from 1 to 50                                                   |
 | `GROQ_API_KEY`                    | Required for generation | API key from a Groq free-plan project                                                                 |
 | `GROQ_MODEL`                      | `openai/gpt-oss-20b`    | `openai/gpt-oss-20b` or `openai/gpt-oss-120b`                                                         |
 | `RAG_CONTEXT_TOKEN_BUDGET`        | 3000                    | Integer from 256 to 6000 for prompt message content                                                   |
@@ -153,7 +151,7 @@ curl -fsS "$base/rag/ask" -H "$auth" -H 'Content-Type: application/json' \
 curl -fsS "$base/documents/$id" -X DELETE -H "$auth"
 ```
 
-To upload a PDF, use `curl -fsS "$base/documents/upload" -H "$auth" -F 'file=@./contract.pdf'`. PDF chunks preserve one-based physical page numbers. The upload limit is 10 MiB. Express also limits JSON request bodies, and the persisted document and its chunks must fit in a 10 MiB BSON aggregate. Search queries and questions are limited to 1,000 characters. `topK` is 1–50. Both search and RAG accept optional `documentId`, `strategy` and `rerank`. Semantic is the default strategy. Search also accepts `minScore` for the cosine branch. Cosine similarity measures closeness, with no probability interpretation.
+To upload a PDF, use `curl -fsS "$base/documents/upload" -H "$auth" -F 'file=@./contract.pdf'`. PDF chunks preserve one-based physical page numbers. The upload limit is 10 MiB. Express also limits JSON request bodies, and the persisted document and its chunks must fit in a 10 MiB BSON aggregate. Search queries and questions are limited to 1,000 characters. `topK` is 1–50. Both search and RAG accept optional `documentId`, `topK` and `strategy` (`semantic`, `keyword` or `hybrid`). Hybrid is the default strategy. Search also accepts `minScore` for the cosine branch only. Cosine similarity measures closeness, with no probability interpretation; hybrid scores are RRF scores rather than cosine similarities.
 
 Invalid inputs return 400, missing or invalid tokens return 401, and a scoped request for an absent or foreign UUID returns 404. Duplicate registration returns 409. Rate limits return 429. When enabled, Swagger UI is at `/docs` and OpenAPI JSON is at `/docs-json`.
 
@@ -198,11 +196,11 @@ Run the evaluation commands from `backend/`.
 npm run eval:rag
 ```
 
-The runner uses 32 labeled questions across four synthetic contracts. Each round covers factual, paraphrased, exact-identifier, multi-clause, unanswerable, conflicting, document-scoped, and prompt-injection questions. The fixtures provide clause IDs, expected phrases and citation excerpts. The same questions run against semantic, keyword, hybrid, and hybrid with reranking. The runner uses the application retrieval and RAG services with private in-memory stores and starts without credentials. The isolated MiniSearch fixture approximates the keyword branch for evaluation and does not measure Pinecone BM25. It writes `evaluation-reports/rag-mock.json` and `evaluation-reports/rag-mock.md`. Use `--out` to keep reports from multiple cohorts, or `--top-k` to change K from the default of five.
+The runner uses 32 labeled questions across four synthetic contracts. Each round covers factual, paraphrased, exact-identifier, multi-clause, unanswerable, conflicting, document-scoped, and prompt-injection questions. The fixtures provide clause IDs, expected phrases and citation excerpts. The same questions run against semantic, keyword (BM25 in production), and hybrid (RRF). The runner uses the application retrieval and RAG services with private in-memory stores and starts without credentials. The isolated MiniSearch fixture approximates the keyword branch for evaluation and does not measure Pinecone BM25. The current runner writes `evaluation-reports/rag-mock-v2.json` and `evaluation-reports/rag-mock-v2.md` (report schema version 2; three strategies). The historical four-strategy `rag-mock.json` and `rag-mock.md` are preserved unchanged. Use `--out` to keep reports from multiple cohorts, or `--top-k` to change K from the default of five.
 
 ### How to read the report
 
-- **Retrieval.** Precision@K divides unique relevant hits by K. Recall@K divides them by the annotated relevant count. MRR@K averages the reciprocal rank of the first relevant hit within K, with a miss worth zero. Cases without a labeled relevant clause are excluded from these three means. The report shows mean and p95 retrieval latency. One query embedding is reused across strategies, with its measured time included for the three vector-based strategies.
+- **Retrieval.** Precision@K divides unique relevant hits by K. Recall@K divides them by the annotated relevant count. MRR@K averages the reciprocal rank of the first relevant hit within K, with a miss worth zero. Cases without a labeled relevant clause are excluded from these three means. The report shows mean and p95 retrieval latency. One query embedding is reused across strategies, with its measured time included for semantic and hybrid retrieval.
 - **Generation.** Deterministic correctness checks all expected fact phrases and configured forbidden phrases. The faithfulness proxy also checks that the labeled supporting evidence was in the actual prompt. Citation validity checks the returned metadata and verbatim quote against that context. Citation support checks whether a valid quote contains the annotated supporting phrase. Cited-fact coverage measures how many expected facts have a supporting citation. Correct abstention is measured on unanswerable cases. Generation latency covers attempted model calls, excluding quota waits. Token totals and means use provider-reported values when available.
 - **Limits.** Phrase matching can miss valid paraphrases or accept an answer that names the right facts but connects them incorrectly. Citation metrics measure the citations returned by the API, after its own verification. Scores apply to these synthetic clauses, with one clause per chunk. They do not test PDF extraction, chunk boundary quality, or production search infrastructure. Mock semantic and generation use hashed words and an extractive stub. A mock winner applies to those stubs and this corpus only.
 
@@ -213,11 +211,11 @@ npm run eval:rag -- --live --offset 0 --limit 8
 npm run eval:rag -- --live --judge --offset 8 --limit 8 --out evaluation-reports/second-cohort
 ```
 
-Live mode requires `GEMINI_API_KEY` and `GROQ_API_KEY` from free-tier projects. It uses live embeddings and generation with the same isolated exact-cosine store. Pinecone and application documents are outside the evaluation. Reports use `rag-live` filenames. Live runs default to eight cases and cap the cohort at 16 without a judge or eight with one. The runner shares query embeddings, sends requests serially, uses one attempt per operation, and stops calling a provider after throttling. It spaces Gemini calls by at least two seconds and Groq calls by at least 31 seconds, with caps of 32 embedding and 64 generation/judge calls per run. Check available quota before running, especially when other workloads share the project. [Gemini rate limits](https://aistudio.google.com/docs/rate-limits) · [Groq rate limits](https://console.groq.com/docs/rate-limits)
+Live mode requires `GEMINI_API_KEY` and `GROQ_API_KEY` from free-tier projects. It uses live embeddings and generation with the same isolated exact-cosine store. Pinecone and application documents are outside the evaluation. Reports use `rag-live-v2` filenames. Live runs default to eight cases and cap the cohort at 16 without a judge or eight with one. The runner shares query embeddings, sends requests serially, uses one attempt per operation, and stops calling a provider after throttling. It spaces Gemini calls by at least two seconds and Groq calls by at least 31 seconds, with caps of 32 embedding and 64 generation/judge calls per run. Check available quota before running, especially when other workloads share the project. [Gemini rate limits](https://aistudio.google.com/docs/rate-limits) · [Groq rate limits](https://console.groq.com/docs/rate-limits)
 
 The optional Groq judge grades factual correctness, faithfulness, and citation support separately from the deterministic metrics. It can favor its own model's wording, overlook unsupported claims, or respond differently to injected text. Use reviewer labels for a higher-confidence comparison. The report never uses judge scores to select the retrieval winner.
 
-### Recorded Phase 7 mock results
+### Historical Phase 7 mock results (four strategies)
 
 | Strategy      | Precision@5 | Recall@5 | MRR@5 |
 | ------------- | ----------: | -------: | ----: |
@@ -226,7 +224,20 @@ The optional Groq judge grades factual correctness, faithfulness, and citation s
 | hybrid        |       0.207 |    0.796 | 0.657 |
 | hybrid_rerank |       0.207 |    0.796 | 0.639 |
 
-These are 128 comparisons from the checked-in [mock report](backend/evaluation-reports/rag-mock.md). Hybrid had the highest MRR on this fixture. Hybrid and hybrid with reranking tied on recall. These fixtures have no live-provider quality or infrastructure performance measurements.
+These are 128 historical comparisons from the unchanged [original mock report](backend/evaluation-reports/rag-mock.md). Lexical reranking tied plain hybrid on precision, recall, and deterministic answer correctness (28.13%), but lowered MRR from 0.657 to 0.639. This motivated removal; it is not a claim about all contracts or production quality.
+
+### Current three-strategy mock results
+
+The [version 2 mock report](backend/evaluation-reports/rag-mock-v2.md) repeats the same 32 questions for each remaining strategy (96 comparisons, zero run errors). All three strategies reproduce the historical precision, recall, MRR, and deterministic correctness scores. Hybrid remains strongest on retrieval (precision 0.207, recall 0.796, MRR 0.657); semantic has the highest mock answer correctness (31.25% vs. hybrid 28.13%). This benchmark does not establish live-model quality or production latency.
+
+### Migration: removal of lexical reranking
+
+- The optional lexical reranker and its environment settings (`RETRIEVAL_RERANK_ENABLED`, `RETRIEVAL_RERANK_MAX_CANDIDATES`) have been removed. Delete these obsolete settings.
+- **Breaking request change:** omit `rerank` from both `POST /retrieval/search` and `POST /rag/ask`, even when it was `false`. The existing strict DTO validation now returns HTTP 400 for that property. Response DTOs and authentication are unchanged.
+- Requests without `strategy` now use hybrid (previously semantic on the API and keyword in the workspace). To retain the old behavior, explicitly pass `strategy: "semantic"` or `"keyword"`. Remove or update any older frontend `CONTRACTIQ_DEFAULT_STRATEGY=keyword` setting to `hybrid` if you want the new default.
+- Deploy the updated frontend before or alongside the backend; an old frontend still sends the removed property. Repository callers (workspace, proxy/API client, evaluation, smoke scripts and tests) were checked. External clients must be migrated separately.
+- Observability: the old reranking timing field and fallback event are removed. Evaluation JSON has schema version 2 and no fourth strategy or reranking-setting fields; old reports retain schema version 1.
+- No change to the MongoDB schema or Pinecone index is needed. Tenant filtering, MongoDB ownership checks, and citation verification remain in the same path. MiniSearch and the shared tokenizer remain because the offline evaluation still uses them, not for production reranking.
 
 ## Known limitations
 

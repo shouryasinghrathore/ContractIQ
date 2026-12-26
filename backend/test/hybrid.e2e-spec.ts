@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import type { App } from 'supertest/types';
@@ -22,10 +23,6 @@ import {
   RANKING_OPTIONS,
   readRankingOptions,
 } from '../src/retrieval/ranking-config';
-import {
-  LexicalReranker,
-  RERANKER_PROVIDER,
-} from '../src/retrieval/reranker.provider';
 import { RETRIEVAL_OPTIONS } from '../src/retrieval/retrieval-config';
 import { makePdf } from './fixtures/pdf';
 import { searchStoredRecords } from './fixtures/pinecone-search';
@@ -47,7 +44,6 @@ describe('Hybrid retrieval HTTP API', () => {
     Parameters<VectorRepository['searchKeywords']>
   >();
   const generate = jest.fn();
-  const reranker = new LexicalReranker();
   let app: INestApplication<App>;
 
   function remote(text: string, score: number): VectorMatch {
@@ -119,11 +115,8 @@ describe('Hybrid retrieval HTTP API', () => {
       .useValue(
         readRankingOptions({
           RETRIEVAL_CANDIDATE_COUNT: '3',
-          RETRIEVAL_RERANK_MAX_CANDIDATES: '2',
         }),
       )
-      .overrideProvider(RERANKER_PROVIDER)
-      .useValue(reranker)
       .compile();
     app = module.createNestApplication();
     await app.init();
@@ -166,7 +159,7 @@ describe('Hybrid retrieval HTTP API', () => {
     );
   });
 
-  it('keeps semantic search as default for paraphrases and accepts persistent-only evidence', async () => {
+  it('preserves explicit semantic search and accepts persistent-only evidence', async () => {
     const hit = remote(
       'Termination for convenience requires written notice.',
       0.89,
@@ -176,7 +169,7 @@ describe('Hybrid retrieval HTTP API', () => {
     const query = 'How can either party exit early?';
     await request(server)
       .post('/retrieval/search')
-      .send({ query, topK: 1 })
+      .send({ query, strategy: 'semantic', topK: 1 })
       .expect(200, { results: [hit] });
     expect(search.mock.calls[0][0].topK).toBe(1);
     await request(server)
@@ -185,7 +178,7 @@ describe('Hybrid retrieval HTTP API', () => {
       .expect(200, { results: [] });
   });
 
-  it('fuses mixed queries, keeping keyword-only and semantic-only chunks without duplicates', async () => {
+  it('defaults to hybrid RRF, keeping keyword-only and semantic-only chunks without duplicates', async () => {
     const { id, chunks } = await uploadAgreement();
     const local = chunks[0];
     const persistent = remote(
@@ -205,7 +198,6 @@ describe('Hybrid retrieval HTTP API', () => {
       .send({
         query:
           'What service credits are available under SLA-17 after termination?',
-        strategy: 'hybrid',
         topK: 3,
       })
       .expect(200);
@@ -221,6 +213,15 @@ describe('Hybrid retrieval HTTP API', () => {
       new Set([local.chunkId, chunks[1].chunkId, persistent.chunkId]),
     );
     expect(search.mock.calls[0][0].topK).toBe(3);
+    expect(searchKeywords).toHaveBeenCalledWith(
+      {
+        query:
+          'What service credits are available under SLA-17 after termination?',
+        topK: 3,
+        documentId: undefined,
+      },
+      OFFLINE_OWNER,
+    );
   });
 
   it('starts both branches together and applies the cosine threshold only to semantic hits', async () => {
@@ -278,51 +279,41 @@ describe('Hybrid retrieval HTTP API', () => {
       .expect(502);
   });
 
-  it('reranks only the bounded prefix and preserves fused order on failure or invalid IDs', async () => {
+  it('keeps the RRF ranking without a second lexical scoring pass', async () => {
     const first = remote('A notice period applies.', 0.9);
     const second = remote('Written notice is required.', 0.8);
     const third = remote('Written notice is delivered by mail.', 0.7);
     search.mockResolvedValue([first, second, third]);
-    const rerank = jest.spyOn(reranker, 'rerank');
-    const server = app.getHttpServer();
-    const body = { query: 'written notice', strategy: 'hybrid', topK: 3 };
+    const res = await request(app.getHttpServer())
+      .post('/retrieval/search')
+      .send({ query: 'written notice', strategy: 'hybrid', topK: 3 })
+      .expect(200);
+    const { results } = res.body as { results: VectorMatch[] };
+    expect(results.map(({ chunkId }) => chunkId)).toEqual([
+      first.chunkId,
+      second.chunkId,
+      third.chunkId,
+    ]);
+    expect(results.map(({ score }) => score)).toEqual([1 / 61, 1 / 62, 1 / 63]);
+  });
 
-    const getIds = async (enabled: boolean) => {
-      const res = await request(server)
-        .post('/retrieval/search')
-        .send({ ...body, rerank: enabled })
-        .expect(200);
-      return (res.body as { results: VectorMatch[] }).results.map(
-        ({ chunkId }) => chunkId,
-      );
-    };
-    await expect(getIds(false)).resolves.toEqual([
-      first.chunkId,
-      second.chunkId,
-      third.chunkId,
-    ]);
-    expect(rerank).not.toHaveBeenCalled();
-    await expect(getIds(true)).resolves.toEqual([
-      second.chunkId,
-      first.chunkId,
-      third.chunkId,
-    ]);
-    expect(rerank).toHaveBeenCalledWith('written notice', [
-      { chunkId: first.chunkId, text: first.text },
-      { chunkId: second.chunkId, text: second.text },
-    ]);
-    rerank.mockRejectedValueOnce(new Error('Reranker unavailable'));
-    await expect(getIds(true)).resolves.toEqual([
-      first.chunkId,
-      second.chunkId,
-      third.chunkId,
-    ]);
-    rerank.mockResolvedValueOnce([first.chunkId, 'fabricated']);
-    await expect(getIds(true)).resolves.toEqual([
-      first.chunkId,
-      second.chunkId,
-      third.chunkId,
-    ]);
+  it('documents hybrid as the default and omits reranking in both Swagger schemas', () => {
+    const schema = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().build(),
+    );
+    for (const name of ['SearchDto', 'AskDto']) {
+      const dto = schema.components?.schemas?.[name];
+      expect(dto).toMatchObject({
+        properties: {
+          strategy: {
+            default: 'hybrid',
+            enum: ['semantic', 'keyword', 'hybrid'],
+          },
+        },
+      });
+      expect(dto).not.toHaveProperty('properties.rerank');
+    }
   });
 
   it('passes retrieval choices through RAG while preserving citation metadata', async () => {
@@ -341,7 +332,6 @@ describe('Hybrid retrieval HTTP API', () => {
         question: 'SLA-17 service credits?',
         strategy: 'keyword',
         documentId: id,
-        rerank: true,
       })
       .expect(200, {
         status: 'answered',
@@ -359,8 +349,14 @@ describe('Hybrid retrieval HTTP API', () => {
     expect(embedQuery).not.toHaveBeenCalled();
   });
 
-  it.each([{ strategy: 'lexical' }, { rerank: 'true' }, { strategy: null }])(
-    'rejects invalid strategy or reranking options on both APIs',
+  it.each([
+    { strategy: 'lexical' },
+    { rerank: true },
+    { rerank: false },
+    { rerank: 'true' },
+    { strategy: null },
+  ])(
+    'rejects invalid strategies and removed fields on both APIs',
     async (invalid) => {
       const server = app.getHttpServer();
       await request(server)
@@ -372,6 +368,8 @@ describe('Hybrid retrieval HTTP API', () => {
         .send({ question: 'credits', ...invalid })
         .expect(400);
       expect(embedQuery).not.toHaveBeenCalled();
+      expect(searchKeywords).not.toHaveBeenCalled();
+      expect(generate).not.toHaveBeenCalled();
     },
   );
 });

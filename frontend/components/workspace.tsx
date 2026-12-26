@@ -57,7 +57,6 @@ export function Workspace({
   const [logoutError, setLogoutError] = useState('');
   const [active, setActive] = useState<(typeof panels)[number]['key']>('chat');
   const [strategy, setStrategy] = useState<Strategy>(initialStrategy);
-  const [rerank, setRerank] = useState(false);
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const [asking, setAsking] = useState(false);
   const [sourceSelection, setSourceSelection] = useState<{
@@ -229,7 +228,6 @@ export function Workspace({
       const answer = await contractApi.ask({
         question,
         strategy,
-        rerank,
         documentId: selected,
       });
       setExchanges((current) =>
@@ -343,9 +341,7 @@ export function Workspace({
             exchanges={exchanges}
             busy={asking}
             strategy={strategy}
-            rerank={rerank}
             onStrategy={setStrategy}
-            onRerank={setRerank}
             onAsk={ask}
             onOpenLibrary={() => {
               setActive('library');
