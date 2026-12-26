@@ -245,8 +245,46 @@ describe('RAG HTTP API', () => {
   });
 
   it.each([
+    {
+      pageNumber: 1,
+      question:
+        'What notice is required to prevent automatic renewal, and when does the initial term end?',
+      original:
+        'The initial term ends February 28, 2027.\nEither party must give written notice of non-renewal at least 45 calendar\ndays before the term ends.',
+      quoted:
+        'The initial term ends February 28, 2027. Either party must give written notice of non‑renewal at least 45 calendar days before the term ends.',
+    },
+    {
+      pageNumber: 2,
+      question:
+        'After a confirmed security incident involving customer data, how soon must the provider notify the customer?',
+      original:
+        'The provider must notify the customer within 48 hours after confirming a security incident involving\ncustomer data.',
+      quoted:
+        'The provider must notify the customer within 48 hours after confirming a security incident involving customer data.',
+    },
+  ])(
+    'returns the original page $pageNumber quote when PDF spacing or typography changes',
+    async ({ pageNumber, question, original, quoted }) => {
+      search.mockResolvedValueOnce([{ ...chunk, pageNumber, text: original }]);
+      generate.mockResolvedValueOnce({
+        output: { ...output, citations: [{ sourceId: 'S1', excerpt: quoted }] },
+      });
+      const response = await request(app.getHttpServer())
+        .post('/rag/ask')
+        .send({ question })
+        .expect(200);
+      expect(response.body as unknown).toMatchObject({
+        status: 'answered',
+        citations: [{ pageNumber, excerpt: original }],
+      });
+    },
+  );
+
+  it.each([
     [{ sourceId: 'fake-chunk', excerpt }],
     [{ sourceId: 'S1', excerpt: 'Payment is due within 5 days.' }],
+    [{ sourceId: 'S1', excerpt: 'Payment is due within 3\n0 days.' }],
     [{ sourceId: 'S1', excerpt: '   ' }],
   ])(
     'rejects an entire answer containing an invalid citation',

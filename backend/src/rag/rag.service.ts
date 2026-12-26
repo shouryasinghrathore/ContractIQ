@@ -17,6 +17,7 @@ import {
 } from './llm.provider';
 import {
   generatedAnswerSchema,
+  verifiedExcerpt,
   type RagAnswer,
   type VerifiedCitation,
 } from './rag-answer';
@@ -91,7 +92,11 @@ export class RagService {
       const citations: VerifiedCitation[] = [];
       for (const { sourceId, excerpt } of parsed.data.citations) {
         const source = context.sources.get(sourceId);
-        if (!source || !excerpt.trim() || !source.text.includes(excerpt)) {
+        if (!source) {
+          return { status, answer: null, citations: [] };
+        }
+        const originalExcerpt = verifiedExcerpt(source.text, excerpt);
+        if (!originalExcerpt) {
           return { status, answer: null, citations: [] };
         }
         const { documentId, documentTitle, chunkId, pageNumber } = source;
@@ -100,7 +105,7 @@ export class RagService {
           documentTitle,
           chunkId,
           ...(pageNumber === undefined ? {} : { pageNumber }),
-          excerpt,
+          excerpt: originalExcerpt,
         });
       }
       status = 'answered';
