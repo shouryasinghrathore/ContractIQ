@@ -105,8 +105,23 @@ describe('GroqLlmProvider', () => {
 
     await expect(provider.generate(prompt)).rejects.toMatchObject({
       kind: 'timeout',
+      fallbackEligible: true,
     });
     expect(transport).toHaveBeenCalledTimes(3);
+  });
+
+  it('marks exhausted upstream server failures as fallback eligible', async () => {
+    const transport = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        Response.json({ error: { message: 'Busy' } }, { status: 503 }),
+      );
+    const provider = new GroqLlmProvider('fake-groq-key', options, 1);
+    await expect(provider.generate(prompt)).rejects.toMatchObject({
+      kind: 'upstream',
+      fallbackEligible: true,
+    });
+    expect(transport).toHaveBeenCalledTimes(1);
   });
 
   it('does not retry authentication failures or malformed completions', async () => {
@@ -120,6 +135,7 @@ describe('GroqLlmProvider', () => {
 
     await expect(provider.generate(prompt)).rejects.toMatchObject({
       kind: 'upstream',
+      fallbackEligible: false,
     });
     expect(transport).toHaveBeenCalledTimes(1);
     await expect(provider.generate(prompt)).resolves.toMatchObject({

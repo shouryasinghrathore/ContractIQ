@@ -19,6 +19,7 @@ import {
   LlmProviderError,
   type LlmProvider,
 } from '../src/rag/llm.provider';
+import { FallbackLlmProvider } from '../src/rag/fallback-llm.provider';
 import { RAG_OPTIONS, readRagOptions } from '../src/rag/rag-config';
 import { RETRIEVAL_OPTIONS } from '../src/retrieval/retrieval-config';
 
@@ -124,6 +125,62 @@ describe('RAG HTTP API', () => {
     );
     expect(JSON.stringify(logs.mock.calls)).not.toContain(question);
     expect(JSON.stringify(logs.mock.calls)).not.toContain(excerpt);
+  });
+
+  it('fails over after a provider outage and verifies citations without repeating retrieval', async () => {
+    const primary = jest
+      .fn()
+      .mockRejectedValue(new LlmProviderError('timeout'));
+    const secondary = jest.fn().mockResolvedValue({ output });
+    const fallback = new FallbackLlmProvider(
+      { generate: primary },
+      { generate: secondary },
+    );
+    generate.mockImplementationOnce((prompt) => fallback.generate(prompt));
+
+    await request(app.getHttpServer())
+      .post('/rag/ask')
+      .send({ question: 'Payment deadline?', documentId })
+      .expect(200, {
+        status: 'answered',
+        answer: output.answer,
+        citations: [
+          {
+            documentId,
+            documentTitle: chunk.documentTitle,
+            chunkId: chunk.chunkId,
+            pageNumber: 4,
+            excerpt,
+          },
+        ],
+      });
+    expect(embedQuery).toHaveBeenCalledTimes(1);
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(secondary).toHaveBeenCalledTimes(1);
+    expect(secondary.mock.calls[0]).toEqual(primary.mock.calls[0]);
+  });
+
+  it('rejects an invented citation even on the secondary provider', async () => {
+    const fallback = new FallbackLlmProvider(
+      {
+        generate: jest
+          .fn()
+          .mockRejectedValue(new LlmProviderError('unavailable')),
+      },
+      {
+        generate: jest.fn().mockResolvedValue({
+          output: {
+            ...output,
+            citations: [{ sourceId: 'S99', excerpt }],
+          },
+        }),
+      },
+    );
+    generate.mockImplementationOnce((prompt) => fallback.generate(prompt));
+    await request(app.getHttpServer())
+      .post('/rag/ask')
+      .send({ question: 'Payment deadline?' })
+      .expect(200, insufficient);
   });
 
   it('omits page numbers for plain-text evidence', async () => {
