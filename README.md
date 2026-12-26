@@ -20,7 +20,9 @@ flowchart LR
     Search --> Evidence["Mongo-authorized chunks · fusion and optional rerank"]
     Mongo --> Evidence
     Evidence --> RAG["Token-budgeted context and citation validation"]
-    RAG --> Groq["Groq · structured answer"]
+    RAG --> Generation["LLM provider · per-request fallback"]
+    Generation --> Groq["Groq · primary"]
+    Generation -. "transient failure only" .-> Backup["Optional compatible LLM"]
 ```
 
 The stack is Node.js 24, TypeScript, NestJS, Next.js, MongoDB, Pinecone Starter, Gemini, Groq, LangChain.js, Zod, Jest and Swagger. Pinecone ranks text with BM25 and supports semantic retrieval over dense vectors from Gemini. MongoDB is authoritative for ownership and content. The API resolves Pinecone matches to the owner's active MongoDB chunks. Hybrid search runs both Pinecone rankings concurrently and combines them with reciprocal rank fusion, summing `1 / (k + rank)` for each result. The optional lexical reranker scores a bounded list. RAG verifies that citations quote evidence included in the prompt. [Pinecone full-text search](https://docs.pinecone.io/guides/search/full-text-search)
@@ -116,6 +118,41 @@ Run `npm run build` from `frontend/` to build it, then `npm start` to serve the 
 Set both values if you want a chunk size of 200 characters or less. Invalid settings fail at startup. Start the app with overrides using a command such as `DOCUMENT_CHUNK_SIZE=800 DOCUMENT_CHUNK_OVERLAP=120 npm run start:dev`.
 
 ContractIQ uses `@google/genai` 3.x and `@pinecone-database/pinecone` 10.x on Node.js 24. Gemini Embedding 001 supports `RETRIEVAL_DOCUMENT` and up to 2,048 input tokens. Embedding 2 uses document title and text formatting and supports up to 8,192 input tokens. Both models have free-tier text pricing. Chunk size is measured in characters, so keep the model’s token limit in mind when tuning it. Check your project's active request and token limits in AI Studio. Pinecone caps each vector request at 1,000 records and 2 MB. ContractIQ uses smaller batches and may split a batch further to fit the payload limit. [Gemini embedding models](https://aistudio.google.com/docs/embeddings) · [Gemini rate limits](https://aistudio.google.com/docs/rate-limits) · [Pinecone SDK](https://docs.pinecone.io/reference/sdks/node/overview) · [Pinecone upsert limits](https://docs.pinecone.io/guides/data/upsert-data#upsert-limits)
+
+### Optional LLM fallback
+
+Groq remains the default. Set all three backend-only environment variables to
+enable a second, independent model provider. Leave them blank to keep the existing
+Groq-only behavior. Use a provider and model that support OpenAI-compatible chat
+completions with strict JSON schema mode.
+
+| Variable | Purpose |
+| --- | --- |
+| `LLM_FALLBACK_URL` | Full HTTPS endpoint ending in `/chat/completions` |
+| `LLM_FALLBACK_API_KEY` | Secondary provider API key (secret) |
+| `LLM_FALLBACK_MODEL` | Model identifier supported by the secondary provider |
+| `LLM_FALLBACK_TIMEOUT_MS` | One-attempt timeout, default 10000 ms (1–60000) |
+
+When Groq exhausts its existing retries for timeouts, connection errors, rate
+limits or 5xx errors, or has no API key, the API sends the same scoped prompt to
+the secondary provider exactly once. Non-transient failures (such as a rejected
+API key), malformed answers, valid abstentions and invalid citations do not
+trigger fallback. Each new question starts with Groq; there is no global switch
+or repeated retrieval. Both providers use the same answer schema, and RagService
+still verifies each citation against the owner's retrieved evidence.
+
+With defaults the upper provider-attempt budget is about 40.75 seconds (three
+10-second Groq attempts, 250/500 ms backoff, then one 10-second backup attempt),
+excluding retrieval and processing. Keep proxy and client deadlines in mind.
+If the backup also fails, the existing sanitized HTTP 502/503/504 mapping applies.
+Only a sanitized fallback event and successful provider token usage are logged.
+The evaluation runner intentionally continues to measure Groq alone.
+
+For Render, configure these optional variables in the backend service's
+environment settings; never put the API key in source control. This opt-in
+allows an additional processor to receive the user's question and selected
+contract passages; review its data-handling and retention terms first. No
+secondary provider is called when the fallback variables are unset.
 
 ## API
 

@@ -19,7 +19,10 @@ export interface LlmProvider {
 }
 
 export class LlmProviderError extends Error {
-  constructor(readonly kind: 'timeout' | 'unavailable' | 'upstream') {
+  constructor(
+    readonly kind: 'timeout' | 'unavailable' | 'upstream',
+    readonly fallbackEligible = kind !== 'upstream',
+  ) {
     super('Generation provider failed');
   }
 }

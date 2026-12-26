@@ -102,6 +102,7 @@ export class GroqLlmProvider implements LlmProvider {
         if (!transient || attempt + 1 >= this.maxAttempts) {
           throw new LlmProviderError(
             timedOut ? 'timeout' : status === 429 ? 'unavailable' : 'upstream',
+            transient,
           );
         }
         await delay(250 * 2 ** attempt);
