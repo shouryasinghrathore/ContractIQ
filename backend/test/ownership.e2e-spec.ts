@@ -277,16 +277,34 @@ describe(`Authentication and isolation (${mongoUri ? 'real MongoDB' : 'in-memory
       .send({ query: 'BETA-8', strategy: 'keyword' })
       .expect(200, { results: [] });
     const bobVector = [...byOwner.get(bob.id)!.values()][0];
-    search.mockResolvedValueOnce([
+    const foreignMatches = [
       { ...bobVector, score: 0.98 },
       { ...bobVector, documentId: a.id, score: 0.97 },
-    ]);
+    ];
+    search.mockResolvedValueOnce(foreignMatches);
     await request(server)
       .post('/retrieval/search')
       .set('Authorization', alice.authorization)
-      .send({ query: 'payment' })
+      .send({ query: 'payment', strategy: 'semantic' })
       .expect(200, { results: [] });
+    search.mockResolvedValueOnce(foreignMatches);
+    const hybrid = await request(server)
+      .post('/retrieval/search')
+      .set('Authorization', alice.authorization)
+      .send({ query: 'payment' })
+      .expect(200);
+    // Default hybrid still returns the owned keyword hit and drops both forged semantic hits.
+    expect(hybrid.body).toEqual({
+      results: [
+        expect.objectContaining({
+          documentId: a.id,
+          text: 'Alice ALPHA-7 payment terms.',
+        }),
+      ],
+    });
+    expect(hybrid.text).not.toContain('BETA-8');
     expect(search.mock.calls[0][1]).toBe(alice.id);
+    expect(search.mock.calls[1][1]).toBe(alice.id);
     expect(upsert.mock.calls.map(([, owner]) => owner)).toEqual([
       alice.id,
       bob.id,

@@ -8,12 +8,9 @@ import {
 import type { GenerationResult } from '../rag/llm.provider';
 import type { RagAnswer } from '../rag/rag-answer';
 
-export const strategyNames = [
-  'semantic',
-  'keyword',
-  'hybrid',
-  'hybrid_rerank',
-] as const;
+import { RETRIEVAL_STRATEGIES } from '../retrieval/ranking-config';
+
+export const strategyNames = RETRIEVAL_STRATEGIES;
 type EvaluationStrategy = (typeof strategyNames)[number];
 
 export interface CaseResult {

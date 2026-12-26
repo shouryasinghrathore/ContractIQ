@@ -21,6 +21,10 @@ import {
 } from '../src/rag/llm.provider';
 import { FallbackLlmProvider } from '../src/rag/fallback-llm.provider';
 import { RAG_OPTIONS, readRagOptions } from '../src/rag/rag-config';
+import {
+  RANKING_OPTIONS,
+  readRankingOptions,
+} from '../src/retrieval/ranking-config';
 import { RETRIEVAL_OPTIONS } from '../src/retrieval/retrieval-config';
 
 describe('RAG HTTP API', () => {
@@ -51,6 +55,10 @@ describe('RAG HTTP API', () => {
     ReturnType<VectorRepository['search']>,
     Parameters<VectorRepository['search']>
   >();
+  const searchKeywords = jest.fn<
+    ReturnType<VectorRepository['searchKeywords']>,
+    Parameters<VectorRepository['searchKeywords']>
+  >();
   const generate = jest.fn<
     ReturnType<LlmProvider['generate']>,
     Parameters<LlmProvider['generate']>
@@ -62,6 +70,7 @@ describe('RAG HTTP API', () => {
     logs = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
     embedQuery.mockReset().mockResolvedValue(embedding);
     search.mockReset().mockResolvedValue([chunk]);
+    searchKeywords.mockReset().mockResolvedValue([]);
     generate.mockReset().mockResolvedValue({
       output,
       usage: { inputTokens: 100, outputTokens: 30, totalTokens: 130 },
@@ -72,9 +81,15 @@ describe('RAG HTTP API', () => {
       .overrideProvider(EMBEDDING_PROVIDER)
       .useValue({ embedQuery })
       .overrideProvider(VECTOR_REPOSITORY)
-      .useValue({ prepare: jest.fn().mockResolvedValue(undefined), search })
+      .useValue({
+        prepare: jest.fn().mockResolvedValue(undefined),
+        search,
+        searchKeywords,
+      })
       .overrideProvider(RETRIEVAL_OPTIONS)
       .useValue({ topK: 5 })
+      .overrideProvider(RANKING_OPTIONS)
+      .useValue(readRankingOptions({}))
       .overrideProvider(RAG_OPTIONS)
       .useValue(readRagOptions({}))
       .overrideProvider(LLM_PROVIDER)
@@ -89,8 +104,9 @@ describe('RAG HTTP API', () => {
     jest.restoreAllMocks();
   });
 
-  it('retrieves scoped evidence and resolves citation metadata from the chunk', async () => {
+  it('defaults to scoped hybrid retrieval and resolves citation metadata from the chunk', async () => {
     const question = 'When is payment due?';
+    searchKeywords.mockResolvedValueOnce([chunk]);
     await request(app.getHttpServer())
       .post('/rag/ask')
       .send({ question, documentId, topK: 2 })
@@ -109,7 +125,10 @@ describe('RAG HTTP API', () => {
       });
     expect(embedQuery.mock.calls).toEqual([[question]]);
     expect(search.mock.calls).toEqual([
-      [{ embedding, documentId, topK: 2 }, OFFLINE_OWNER],
+      [{ embedding, documentId, topK: 20 }, OFFLINE_OWNER],
+    ]);
+    expect(searchKeywords.mock.calls).toEqual([
+      [{ query: question, documentId, topK: 20 }, OFFLINE_OWNER],
     ]);
     expect(generate).toHaveBeenCalledTimes(1);
     expect(logs).toHaveBeenCalledWith(

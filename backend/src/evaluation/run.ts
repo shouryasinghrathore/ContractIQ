@@ -18,7 +18,6 @@ import { buildRagContext } from '../rag/rag-context';
 import { RagService } from '../rag/rag.service';
 import { OfflineKeywordSearch } from './offline-keyword-search';
 import { readRankingOptions } from '../retrieval/ranking-config';
-import { LexicalReranker } from '../retrieval/reranker.provider';
 import { RetrievalService } from '../retrieval/retrieval.service';
 import { SemanticSearchService } from '../retrieval/semantic-search.service';
 import {
@@ -217,7 +216,6 @@ async function run() {
       keyword,
       { topK: config.k },
       ranking,
-      new LexicalReranker(),
       documents,
     );
     const documentId = item.document && documentIds.get(item.document);
@@ -227,8 +225,7 @@ async function run() {
         question: item.question,
         documentId,
         topK: config.k,
-        strategy: strategy === 'hybrid_rerank' ? ('hybrid' as const) : strategy,
-        rerank: strategy === 'hybrid_rerank',
+        strategy,
       };
       const started = performance.now();
       let results: VectorMatch[] = [];
@@ -323,7 +320,7 @@ async function run() {
     metrics: summarize(rows.filter((row) => row.strategy === strategy)),
   }));
   const report = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     dataset: 'synthetic-contracts-v1',
     mode: config.mode,
     k: config.k,
@@ -348,7 +345,7 @@ async function run() {
     rows,
   };
   await mkdir(config.output, { recursive: true });
-  const base = resolve(config.output, `rag-${config.mode}`);
+  const base = resolve(config.output, `rag-${config.mode}-v2`);
   await writeFile(`${base}.json`, `${JSON.stringify(report, null, 2)}\n`);
   await writeFile(`${base}.md`, markdownReport(report));
   console.log(`Wrote ${config.mode} reports to ${base}.json and ${base}.md`);

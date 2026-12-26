@@ -50,7 +50,6 @@ export class RagService {
             documentId: input.documentId,
             topK: input.topK,
             strategy: input.strategy,
-            rerank: input.rerank,
           },
           ownerId,
         )

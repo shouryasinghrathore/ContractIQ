@@ -31,7 +31,7 @@ export default async function Page() {
           : 'Could not load your library. Refresh the list to try again.'
       }
       initialStrategy={
-        strategy && strategies.includes(strategy) ? strategy : 'keyword'
+        strategy && strategies.includes(strategy) ? strategy : 'hybrid'
       }
     />
   );

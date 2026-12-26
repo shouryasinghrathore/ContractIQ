@@ -77,6 +77,7 @@ describe('Semantic retrieval HTTP API', () => {
       .post('/retrieval/search')
       .send({
         query: '  When is payment due? ',
+        strategy: 'semantic',
         topK: 2,
         documentId: documentId.toUpperCase(),
         minScore: -1,
@@ -92,7 +93,7 @@ describe('Semantic retrieval HTTP API', () => {
     const server = app.getHttpServer();
     await request(server)
       .post('/retrieval/search')
-      .send({ query: 'Payment' })
+      .send({ strategy: 'semantic', query: 'Payment' })
       .expect(200, { results: [high] });
     expect(search.mock.calls[0]).toEqual([
       { embedding, topK: 5, documentId: undefined },
@@ -100,11 +101,16 @@ describe('Semantic retrieval HTTP API', () => {
     ]);
     await request(server)
       .post('/retrieval/search')
-      .send({ query: 'Payment', minScore: 0.83 })
+      .send({ strategy: 'semantic', query: 'Payment', minScore: 0.83 })
       .expect(200, { results: [high] });
     await request(server)
       .post('/retrieval/search')
-      .send({ query: 'Payment', minScore: 0.9, documentId })
+      .send({
+        strategy: 'semantic',
+        query: 'Payment',
+        minScore: 0.9,
+        documentId,
+      })
       .expect(200, { results: [] });
     expect(search).toHaveBeenCalledTimes(3);
   });
@@ -113,7 +119,7 @@ describe('Semantic retrieval HTTP API', () => {
     search.mockResolvedValue([]);
     await request(app.getHttpServer())
       .post('/retrieval/search')
-      .send({ query: 'Payment' })
+      .send({ strategy: 'semantic', query: 'Payment' })
       .expect(200, { results: [] });
     expect(search).toHaveBeenCalledTimes(1);
   });
@@ -122,7 +128,7 @@ describe('Semantic retrieval HTTP API', () => {
     search.mockResolvedValueOnce([]).mockResolvedValueOnce([high]);
     await request(app.getHttpServer())
       .post('/retrieval/search')
-      .send({ query: 'Payment', documentId })
+      .send({ strategy: 'semantic', query: 'Payment', documentId })
       .expect(200, { results: [high] });
     expect(search).toHaveBeenCalledTimes(2);
     expect(search.mock.calls[1][0].embedding).toBe(
@@ -135,7 +141,11 @@ describe('Semantic retrieval HTTP API', () => {
     search.mockResolvedValue([]);
     await request(app.getHttpServer())
       .post('/retrieval/search')
-      .send({ query: 'Payment', documentId: randomUUID() })
+      .send({
+        strategy: 'semantic',
+        query: 'Payment',
+        documentId: randomUUID(),
+      })
       .expect(200, { results: [] });
     expect(search).toHaveBeenCalledTimes(2);
     expect(embedQuery).toHaveBeenCalledTimes(1);
@@ -174,7 +184,7 @@ describe('Semantic retrieval HTTP API', () => {
       embedQuery.mockRejectedValueOnce(error);
       const response = await request(app.getHttpServer())
         .post('/retrieval/search')
-        .send({ query: 'Payment' })
+        .send({ strategy: 'semantic', query: 'Payment' })
         .expect(status);
       expect(response.text).not.toContain(error.message);
       expect(search).not.toHaveBeenCalled();
@@ -196,7 +206,7 @@ describe('Semantic retrieval HTTP API', () => {
       search.mockRejectedValueOnce(error);
       const response = await request(app.getHttpServer())
         .post('/retrieval/search')
-        .send({ query: 'Payment' })
+        .send({ strategy: 'semantic', query: 'Payment' })
         .expect(status);
       expect(response.text).not.toContain(error.message);
     },

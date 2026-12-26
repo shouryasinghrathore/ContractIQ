@@ -32,5 +32,4 @@ export interface Question {
   question: string;
   documentId?: string;
   strategy: Strategy;
-  rerank: boolean;
 }
