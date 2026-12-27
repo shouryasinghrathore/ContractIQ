@@ -233,16 +233,25 @@ MongoDB stores extracted text, chunk text, account records and in-flight embeddi
 
 ## Verification
 
-From the repository root, run the backend checks.
+From the repository root, run the backend build, lint, unit tests and HTTP tests.
 
 ```sh
 cd backend
 npm run build
+npm run lint
 npm test -- --runInBand
 npm run test:e2e -- --runInBand
 ```
 
 Supply `TEST_MONGODB_URI` for the HTTP suite to verify MongoDB persistence and restart recovery. Use a disposable test server. The suite creates and drops randomly named test databases. Gemini, Pinecone and Groq remain mocked in those tests.
+
+Run the frontend type check and production build from a separate terminal:
+
+```sh
+cd frontend
+npm run typecheck
+npm run build
+```
 
 With real free-tier provider credentials, MongoDB and a dedicated test index, use `npm run smoke:indexing`, `npm run smoke:retrieval` or `npm run smoke:rag`. Each smoke test uses a new synthetic user and document in a private namespace and attempts cleanup on exit.
 
