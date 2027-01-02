@@ -248,23 +248,7 @@ With real free-tier provider credentials, MongoDB and a dedicated test index, us
 
 ## RAG evaluation
 
-Run the evaluation commands from `backend/` with Node.js 24. If you use nvm, run `nvm use` first.
-
-```sh
-npm run eval:rag
-```
-
-The runner uses 32 labeled questions across four synthetic contracts. The cases cover factual, paraphrased, exact-identifier, multi-clause, unanswerable, conflicting, document-scoped, and prompt-injection questions. The same questions run against semantic, keyword (BM25 in production), and hybrid (RRF). The default run uses in-memory stores, hashed word embeddings, MiniSearch for keyword retrieval, and an extractive answer stub. It writes `evaluation-reports/rag-mock-v2.json` and `evaluation-reports/rag-mock-v2.md`. Use `--out` to choose a report directory or `--top-k` to change K from the default of five.
-
-### Mock evaluation results
-
-The run completed all 96 strategy-case comparisons with zero errors. Hybrid led on all three retrieval metrics, and semantic had the highest answer correctness.
-
-| Strategy | Precision@5 | Recall@5 | MRR@5 | Answer correctness |
-| -------- | ----------: | -------: | ----: | -----------------: |
-| Semantic |       0.193 |    0.759 | 0.623 |             31.25% |
-| Keyword  |       0.178 |    0.648 | 0.552 |             28.13% |
-| Hybrid   |       0.207 |    0.796 | 0.657 |             28.13% |
+The evaluation dataset contains 32 labeled questions across four synthetic contracts. It covers factual, paraphrased, exact-identifier, multi-clause, unanswerable, conflicting, document-scoped, and prompt-injection questions. The benchmark compares semantic, keyword and hybrid (RRF) retrieval using the same questions.
 
 ### Live evaluation results
 
@@ -282,16 +266,18 @@ Semantic and hybrid tied on retrieval and answer correctness for this cohort. Re
 
 - **Retrieval.** Precision@K divides unique relevant hits by K. Recall@K divides them by the annotated relevant count. MRR@K averages the reciprocal rank of the first relevant hit within K, with a miss worth zero. Cases without a labeled relevant clause are excluded from these three means. The report shows mean and p95 retrieval latency. One query embedding is reused across strategies, with its measured time included for semantic and hybrid retrieval.
 - **Generation.** Deterministic correctness checks all expected fact phrases and configured forbidden phrases. The faithfulness proxy also checks that the labeled supporting evidence was in the actual prompt. Citation validity checks the returned metadata and verbatim quote against that context. Citation support checks whether a valid quote contains the annotated supporting phrase. Cited-fact coverage measures how many expected facts have a supporting citation. Correct abstention is measured on unanswerable cases. Generation latency covers attempted model calls, excluding quota waits. Token totals and means use provider-reported values when available.
-- **Limits.** Phrase matching can miss valid paraphrases or accept an answer that names the right facts but connects them incorrectly. Citation metrics measure the citations returned by the API, after its own verification. Scores apply to these synthetic clauses, with one clause per chunk. They do not test PDF extraction, chunk boundary quality, or production search infrastructure. Mock semantic and generation use hashed words and an extractive stub. A mock winner applies to those stubs and this corpus only.
+- **Limits.** Phrase matching can miss valid paraphrases or accept an answer that names the right facts but connects them incorrectly. Citation metrics measure the citations returned by the API, after its own verification. Scores apply to these synthetic clauses, with one clause per chunk. They do not test PDF extraction, chunk boundary quality, or production search infrastructure.
 
-### Optional live-model run and judge
+### Run the live evaluation and optional judge
+
+Run the commands from `backend/` with Node.js 24. If you use nvm, run `nvm use` first. Use `--out` to select a report directory or `--top-k` to change K from the default of five.
 
 ```sh
 npm run eval:rag -- --live --offset 0 --limit 8
 npm run eval:rag -- --live --judge --offset 8 --limit 8 --out evaluation-reports/second-cohort
 ```
 
-Live mode requires `GEMINI_API_KEY` and `GROQ_API_KEY` from free-tier projects. It uses live embeddings and generation with the same isolated exact-cosine store. Pinecone and application documents are outside the evaluation. Reports use `rag-live-v2` filenames. Live runs default to eight cases and cap the cohort at 16 without a judge or eight with one. The runner shares query embeddings, sends requests serially, uses one attempt per operation, and stops calling a provider after throttling. It spaces Gemini calls by at least two seconds and Groq calls by at least 31 seconds, with caps of 32 embedding and 64 generation/judge calls per run. Check available quota before running, especially when other workloads share the project. [Gemini rate limits](https://aistudio.google.com/docs/rate-limits) · [Groq rate limits](https://console.groq.com/docs/rate-limits)
+Live mode requires `GEMINI_API_KEY` and `GROQ_API_KEY` from free-tier projects. It uses live embeddings and generation with an isolated in-memory exact-cosine store. Pinecone and application documents are outside the evaluation. Reports use `rag-live-v2` filenames. Live runs default to eight cases and cap the cohort at 16 without a judge or eight with one. The runner shares query embeddings, sends requests serially, uses one attempt per operation, and stops calling a provider after throttling. It spaces Gemini calls by at least two seconds and Groq calls by at least 31 seconds, with caps of 32 embedding and 64 generation/judge calls per run. Check available quota before running, especially when other workloads share the project. [Gemini rate limits](https://aistudio.google.com/docs/rate-limits) · [Groq rate limits](https://console.groq.com/docs/rate-limits)
 
 An eight-question run can take about 12 minutes when all 24 comparisons call Groq. The runner prints progress and writes the report when it finishes. Use `--limit 1` for a shorter live check across all three strategies.
 
