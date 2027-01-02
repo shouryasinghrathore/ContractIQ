@@ -250,7 +250,11 @@ With real free-tier provider credentials, MongoDB and a dedicated test index, us
 
 The evaluation dataset contains 32 labeled questions across four synthetic contracts. It covers factual, paraphrased, exact-identifier, multi-clause, unanswerable, conflicting, document-scoped, and prompt-injection questions. The benchmark compares semantic, keyword and hybrid (RRF) retrieval using the same questions.
 
-### Live evaluation results
+### Live retrieval across all 32 questions
+
+The full retrieval benchmark compares semantic, keyword, and hybrid search with live Gemini embeddings. It uses an isolated in-memory store and disables answer generation. [Retrieval report](backend/evaluation-reports/rag-live-retrieval-v2.md) · [Per-case results](backend/evaluation-reports/rag-live-retrieval-v2.json)
+
+### Eight-question live generation run
 
 The live run evaluated eight synthetic questions at dataset offset 0 with Gemini `gemini-embedding-001` and Groq `openai/gpt-oss-20b`. All 24 comparisons completed without provider errors. Retrieval scores use the seven questions with annotated evidence. Answer correctness includes all eight questions. [Live evaluation report](backend/evaluation-reports/rag-live-v2.md)
 
@@ -273,11 +277,14 @@ Semantic and hybrid tied on retrieval and answer correctness for this cohort. Re
 Run the commands from `backend/` with Node.js 24. If you use nvm, run `nvm use` first. Use `--out` to select a report directory or `--top-k` to change K from the default of five.
 
 ```sh
+npm run eval:rag -- --live --retrieval-only --limit 32
 npm run eval:rag -- --live --offset 0 --limit 8
 npm run eval:rag -- --live --judge --offset 8 --limit 8 --out evaluation-reports/second-cohort
 ```
 
-Live mode requires `GEMINI_API_KEY` and `GROQ_API_KEY` from free-tier projects. It uses live embeddings and generation with an isolated in-memory exact-cosine store. Pinecone and application documents are outside the evaluation. Reports use `rag-live-v2` filenames. Live runs default to eight cases and cap the cohort at 16 without a judge or eight with one. The runner shares query embeddings, sends requests serially, uses one attempt per operation, and stops calling a provider after throttling. It spaces Gemini calls by at least two seconds and Groq calls by at least 31 seconds, with caps of 32 embedding and 64 generation/judge calls per run. Check available quota before running, especially when other workloads share the project. [Gemini rate limits](https://aistudio.google.com/docs/rate-limits) · [Groq rate limits](https://console.groq.com/docs/rate-limits)
+Retrieval-only live mode requires `GEMINI_API_KEY` and allows up to 36 embedding requests for the full dataset. It writes Markdown and JSON reports named `rag-live-retrieval-v2`.
+
+Live generation mode requires `GEMINI_API_KEY` and `GROQ_API_KEY` from free-tier projects. It uses live embeddings and generation with an isolated in-memory exact-cosine store. Pinecone and application documents are outside the evaluation. Reports use `rag-live-v2` filenames. Live runs default to eight cases and cap the cohort at 16 without a judge or eight with one. The runner shares query embeddings, sends requests serially, uses one attempt per operation, and stops calling a provider after throttling. It spaces Gemini calls by at least two seconds and Groq calls by at least 31 seconds, with caps of 32 embedding and 64 generation/judge calls per run. Check available quota before running, especially when other workloads share the project. [Gemini rate limits](https://aistudio.google.com/docs/rate-limits) · [Groq rate limits](https://console.groq.com/docs/rate-limits)
 
 An eight-question run can take about 12 minutes when all 24 comparisons call Groq. The runner prints progress and writes the report when it finishes. Use `--limit 1` for a shorter live check across all three strategies.
 

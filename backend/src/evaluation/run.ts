@@ -47,6 +47,7 @@ function configuration() {
     options: {
       live: { type: 'boolean' },
       judge: { type: 'boolean' },
+      'retrieval-only': { type: 'boolean' },
       limit: { type: 'string' },
       offset: { type: 'string' },
       'top-k': { type: 'string' },
@@ -54,14 +55,19 @@ function configuration() {
     },
   });
   if (values.judge && !values.live) throw new Error('--judge requires --live');
-  const maxCases = values.live
-    ? values.judge
-      ? 8
-      : 16
-    : evaluationCases.length;
+  const retrievalOnly = Boolean(values['retrieval-only']);
+  if (retrievalOnly && values.judge)
+    throw new Error('--judge cannot be used with --retrieval-only');
+  const maxCases =
+    values.live && !retrievalOnly
+      ? values.judge
+        ? 8
+        : 16
+      : evaluationCases.length;
   const offset = Number(values.offset ?? 0);
   const count = Number(
-    values.limit ?? (values.live ? 8 : evaluationCases.length - offset),
+    values.limit ??
+      (values.live && !retrievalOnly ? 8 : evaluationCases.length - offset),
   );
   const k = Number(values['top-k'] ?? 5);
   if (
@@ -83,6 +89,7 @@ function configuration() {
   return {
     mode: values.live ? ('live' as const) : ('mock' as const),
     judgeEnabled: Boolean(values.judge),
+    retrievalOnly,
     cases: evaluationCases.slice(offset, offset + count),
     offset,
     k,
@@ -103,7 +110,10 @@ async function run() {
   const geminiKey = live
     ? requiredEnv(process.env, 'GEMINI_API_KEY')
     : undefined;
-  const groqKey = live ? requiredEnv(process.env, 'GROQ_API_KEY') : undefined;
+  const groqKey =
+    live && !config.retrievalOnly
+      ? requiredEnv(process.env, 'GROQ_API_KEY')
+      : undefined;
   const embeddings = geminiKey
     ? GeminiEmbeddingProvider.connect(geminiKey, embeddingOptions, 1)
     : mockEmbeddings;
@@ -115,7 +125,11 @@ async function run() {
       ? createJudge(groqKey, ragOptions)
       : undefined;
   const geminiBudget = new ProviderBudget(
-    live ? 32 : Infinity,
+    live
+      ? config.retrievalOnly
+        ? contracts.length + config.cases.length
+        : 32
+      : Infinity,
     live ? 2_000 : 0,
   );
   // At most two starts per minute. The prompt and output caps also limit token throughput.
@@ -132,7 +146,7 @@ async function run() {
   console.log(
     `Starting ${config.mode} evaluation with ${comparisonCount} comparisons.`,
   );
-  if (live)
+  if (live && !config.retrievalOnly)
     console.log('Groq request starts are spaced at least 31 seconds apart.');
   let chunkOrdinal = 0;
   for (const [index, contract] of contracts.entries()) {
@@ -266,7 +280,7 @@ async function run() {
       let usage: GenerationResult['usage'];
       let answer: RagAnswer | undefined;
 
-      if (!error) {
+      if (!error && !config.retrievalOnly) {
         const rag = new RagService(
           { search: () => Promise.resolve({ results }) },
           {
@@ -304,7 +318,9 @@ async function run() {
           ({ chunkId }) => sourceKeys.get(chunkId) ?? chunkId,
         ),
         retrieval: retrievalMetrics(retrievedSources, gold, config.k),
-        generation: generationMetrics(item, answer, context, sourceKeys),
+        generation: config.retrievalOnly
+          ? null
+          : generationMetrics(item, answer, context, sourceKeys),
         retrievalMs,
         queryEmbeddingMs,
         generationMs,
@@ -339,13 +355,18 @@ async function run() {
     cases: config.cases.length,
     offset: config.offset,
     judgeEnabled: config.judgeEnabled,
+    ...(config.retrievalOnly ? { retrievalOnly: true } : {}),
     settings: {
       ...ranking,
       contextTokenBudget: ragOptions.contextTokenBudget,
       vectorStore: 'isolated_exact_cosine',
       embeddings: live ? embeddingOptions.model : 'mock_hashed_words',
       dimensions: live ? embeddingOptions.dimensions : 256,
-      generation: live ? ragOptions.model : 'mock_extractive',
+      generation: config.retrievalOnly
+        ? null
+        : live
+          ? ragOptions.model
+          : 'mock_extractive',
     },
     calls: {
       embeddings: geminiBudget.calls,
@@ -357,7 +378,10 @@ async function run() {
     rows,
   };
   await mkdir(config.output, { recursive: true });
-  const base = resolve(config.output, `rag-${config.mode}-v2`);
+  const base = resolve(
+    config.output,
+    `rag-${config.mode}${config.retrievalOnly ? '-retrieval' : ''}-v2`,
+  );
   await writeFile(`${base}.json`, `${JSON.stringify(report, null, 2)}\n`);
   await writeFile(`${base}.md`, markdownReport(report));
   console.log(`Wrote ${config.mode} reports to ${base}.json and ${base}.md`);
@@ -370,7 +394,7 @@ function syntheticId(kind: string, ordinal: number): string {
 void run().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : '';
   if (
-    /^(?:[A-Z_]+ is required|--judge requires --live|Invalid offset, limit or top-k\.)/.test(
+    /^(?:[A-Z_]+ is required|--judge requires --live|--judge cannot be used with --retrieval-only|Invalid offset, limit or top-k\.)/.test(
       message,
     )
   ) {

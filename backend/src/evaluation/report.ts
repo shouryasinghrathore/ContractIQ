@@ -21,7 +21,7 @@ export interface CaseResult {
   retrievedSources: readonly string[];
   contextSources: readonly string[];
   retrieval: ReturnType<typeof retrievalMetrics>;
-  generation: ReturnType<typeof generationMetrics>;
+  generation: ReturnType<typeof generationMetrics> | null;
   retrievalMs: number;
   queryEmbeddingMs: number | null;
   generationMs: number | null;
@@ -53,26 +53,26 @@ export function summarize(rows: readonly CaseResult[]) {
     precision: average(rows.map(({ retrieval }) => retrieval?.precision)),
     recall: average(rows.map(({ retrieval }) => retrieval?.recall)),
     mrr: average(rows.map(({ retrieval }) => retrieval?.reciprocalRank)),
-    correctness: average(rows.map(({ generation }) => generation.correct)),
+    correctness: average(rows.map(({ generation }) => generation?.correct)),
     faithfulness: average(
-      rows.map(({ generation }) => generation.faithfulness),
+      rows.map(({ generation }) => generation?.faithfulness),
     ),
     answeredCases: rows.filter(({ answer }) => answer?.status === 'answered')
       .length,
     citationValidity: average(
-      rows.map(({ generation }) => generation.citationValidity),
+      rows.map(({ generation }) => generation?.citationValidity),
     ),
     citationSupport: average(
-      rows.map(({ generation }) => generation.citationSupport),
+      rows.map(({ generation }) => generation?.citationSupport),
     ),
     citedFactCoverage: average(
-      rows.map(({ generation }) => generation.citedFactCoverage),
+      rows.map(({ generation }) => generation?.citedFactCoverage),
     ),
     correctAbstention: average(
-      rows.map(({ generation }) => generation.correctAbstention),
+      rows.map(({ generation }) => generation?.correctAbstention),
     ),
     abstentionCases: rows.filter(
-      ({ generation }) => generation.correctAbstention !== null,
+      ({ generation }) => generation?.correctAbstention != null,
     ).length,
     retrievalLatency: latency(rows.map(({ retrievalMs }) => retrievalMs)),
     generationLatency: latency(
@@ -135,12 +135,36 @@ export function markdownReport(report: {
   cases: number;
   offset: number;
   judgeEnabled: boolean;
+  retrievalOnly?: boolean;
   summaries: Summaries;
   best: EvaluationStrategy[];
 }): string {
   const { mode, k, cases, offset, judgeEnabled, summaries, best } = report;
   const format = (value: number | null) =>
     value === null ? '—' : value.toFixed(3);
+  if (report.retrievalOnly) {
+    return [
+      `# ContractIQ ${mode} retrieval evaluation`,
+      '',
+      `${cases} synthetic questions per strategy, starting at dataset offset ${offset}, with K=${k}. Retrieval metrics use cases with annotated evidence.`,
+      '',
+      mode === 'live'
+        ? 'Gemini embeds the synthetic contract clauses and questions. Semantic retrieval uses isolated exact cosine search, keyword retrieval uses MiniSearch, and hybrid uses reciprocal rank fusion. This benchmark measures retrieval with answer generation disabled.'
+        : 'This benchmark uses hashed word embeddings and disables answer generation.',
+      '',
+      `| Strategy | Scored cases | Precision@${k} | Recall@${k} | MRR@${k} | Retrieval p95 ms | Retrieval errors | Embedding failures |`,
+      '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+      ...summaries.map(
+        ({ strategy, metrics: m }) =>
+          `| ${strategy} | ${m.retrievalCases} | ${format(m.precision)} | ${format(m.recall)} | ${format(m.mrr)} | ${format(m.retrievalLatency.p95Ms)} | ${m.retrievalFailures} | ${m.embeddingFailures} |`,
+      ),
+      '',
+      best.length
+        ? `**${best.join(', ')}** ranked first by recall, with MRR as the tiebreaker.`
+        : 'The run could not establish a winner because relevance scores were unavailable or retrieval failed.',
+      '',
+    ].join('\n');
+  }
   const rows = summaries.map(
     ({ strategy, metrics: m }) =>
       `| ${strategy} | ${format(m.precision)} | ${format(m.recall)} | ${format(m.mrr)} | ${format(m.retrievalLatency.p95Ms)} | ${format(m.correctness)} | ${format(m.faithfulness)} | ${format(m.citationValidity)} | ${format(m.citationSupport)} | ${format(m.citedFactCoverage)} | ${format(m.correctAbstention)} | ${format(m.generationLatency.p95Ms)} | ${m.tokenUsage.total ?? '—'} | ${m.errors} | ${m.embeddingFailures} |`,
